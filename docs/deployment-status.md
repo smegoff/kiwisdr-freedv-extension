@@ -1,6 +1,6 @@
 # Deployment status
 
-Last verified: 2026-10-15 (NZDT); exact deployment and soak evidence is retained privately.
+Last verified: 2026-12-02 (NZDT); exact deployment and soak evidence is retained privately.
 
 This page records the project's reference installation. Hypervisor guest IDs,
 hostnames and LAN addresses are site-local operational details, not product
@@ -14,26 +14,47 @@ and no AI-64 local-decoder service is enabled.
 ## Live state
 
 - KiwiSDR 2 firmware: 1.902
-- active Kiwi release: `freedv-v0-1-47`
+- active Kiwi release: `freedv-v0-1-48`
 - active Kiwi SHA-256:
-  `79a10e61e80907ba8717fd04e2c2477594230f8f38756a2f0e87d11fe3273109`
-- Kiwi BuildID: `aa07cfec13efa566dcee38843ebbcd850e00f5e4`
+  `76b0f43882e88f6aa53e9090144c24795b61b96b573cfcc51dc16dc03dc223f6`
+- Kiwi BuildID: `1cee3d18e998afac54353521404e15467ddb8ed2`
 - retained stock baseline SHA-256:
   `749c12e2a2f3aae284ebfea8b52f36a931e4949df9d464182836180aef824c90`
-- decoder-guest release: `0.1.41`
+- decoder-guest release: `0.1.42`
 - decoder binary SHA-256:
-  `e6440ead3226d41e45876bf9df230e0b50b2c785448a5c87e32de3d48911b2d6`
+  `5947f30889d2075a6f2cf82e98499635c5046868963711cb4b4c984fea13e582`
 - Reporter sidecar SHA-256:
-  `722885f2b193b20d1f9b79bebd9c3fa9839958b6f9bb3a08d2300e9aa645d8f7`
+  `9b8fd8ecd468d569e6abdd58443022a5b61542cd4bf393b7dbdbe71b3441c27b`
 - Reporter client: `KiwiSDR-FreeDV/0.1.37`
-- decoder dashboard assets: management and public `0.1.41`
-- decoder-guest snapshot: `pre-decoder-v0-1-41`
+- decoder dashboard assets: management and public `0.1.42`
+- immediate pre-change decoder snapshot retained; the previous binary and its original codec library remain recoverable
 - RADEV1: compiled and enabled by matching decoder/Kiwi gates
 - RADEV2: experimental recorded-reference option enabled on this installation;
   independently off by default for new installations; RADEV1 remains default
 - normal idle state: Kiwi connected, not camped, zero sessions; decoder health
   reports the Reporter sidecar disabled while the opted-in extension panel shows
   `enabled (idle)` and no station presence is published
+
+## Security and RADE receiver update (December 2026)
+
+The active decoder uses the [new RADE pin](radev2.md) and its own versioned
+shared library. The previous library and decoder were kept. The receiver-to-guest
+link now uses WireGuard; the decoder's systemd startup checks its route. The
+dashboard remains private. Reporter identity submission was not exercised
+against the public service; reference mode intentionally excludes reporting.
+
+Chromium passed the 700D and RADEV2 reference tests on the LAN. Two simultaneous
+41-sample, 10-minute soaks covered the Kiwi and an active RADEV2 camper session:
+zero decoder drops, underruns or reconnects, zero critical journal matches,
+and zero orphan deployment wrappers. Stop returned the session count to zero.
+The previous 0.1.41 decoder package was then **restored and health-tested**
+on the encrypted link, followed by a successful update back to 0.1.42. The
+immediate pre-change guest snapshot, working Kiwi binary and configuration
+archive were retained. See [rollback procedure](secure-camper.md#recovery).
+
+The public proxy returned the correct live firmware at `/status`. Automated
+Chromium navigation to its plain-HTTP receiver URL was blocked by the client
+in this environment, so this release does not claim a new external playback test.
 
 ## Kiwi-proxy diagnostics v0.1.47 / decoder v0.1.41
 

@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-candidate=${1:-/opt/kiwi-freedv-v0-1-41}
-release=${2:-v0.1.41}
+candidate=${1:-/opt/kiwi-freedv-v0-1-42}
+release=${2:-v0.1.42}
 health_release=${release#v}
 decoder_health_release=${3:-$health_release}
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 rollback="/root/freedv-rollbacks/pre-${release}-${stamp}"
 
 [[ $EUID -eq 0 ]] || { echo "run as root" >&2; exit 2; }
+[[ $release =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $decoder_health_release =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 2
+restore="$candidate/tools/restore-decoder-package.sh"
+[[ -s $restore && -s $candidate/deploy/verify-camper-link.py ]] || exit 2
+systemd-run -q --wait --collect -p User=freedv -p EnvironmentFile=/etc/freedv-decoder/decoder.env \
+  /usr/bin/python3 "$candidate/deploy/verify-camper-link.py"
 [[ -x $candidate/build/freedv-decoder ]] || { echo "decoder candidate missing" >&2; exit 2; }
 [[ -f $candidate/reporter/reporter.py ]] || { echo "Reporter candidate missing" >&2; exit 2; }
 [[ $(systemctl is-active freedv-decoder.service) == active ]] || exit 3
@@ -23,6 +28,8 @@ cp -a /opt/freedv-reporter/reporter.py "$rollback/reporter.py"
 cp -a /etc/systemd/system/freedv-decoder.service "$rollback/freedv-decoder.service"
 cp -a /etc/systemd/system/freedv-reporter.service "$rollback/freedv-reporter.service"
 cp -a /etc/freedv-decoder "$rollback/config"
+link_check=/usr/local/libexec/freedv-verify-link.py
+if [[ -f $link_check ]]; then cp -a "$link_check" "$rollback/verify-link.py"; fi
 if [[ -d /usr/local/share/freedv-dashboard ]]; then
   cp -a /usr/local/share/freedv-dashboard "$rollback/dashboard-assets"
 fi
@@ -31,10 +38,30 @@ if [[ -d /usr/local/share/freedv-public-dashboard ]]; then
 fi
 /opt/freedv-reporter/venv/bin/pip freeze > "$rollback/reporter-requirements.txt"
 
-# Prepare all dependencies and files before interrupting the running decoder.
-/opt/freedv-reporter/venv/bin/pip install --no-cache-dir \
-  -r "$candidate/reporter/requirements.txt"
+# Do not change the live venv behind a retained rollback binary. A dependency
+# change needs a separately staged venv or a snapshot-controlled migration.
+/opt/freedv-reporter/venv/bin/python - "$candidate/reporter/requirements.txt" <<'PY'
+from importlib.metadata import version
+from pathlib import Path
+import sys
+for line in Path(sys.argv[1]).read_text().splitlines():
+    if not line.strip() or line.startswith("#"): continue
+    name, expected = line.strip().split("==", 1)
+    if version(name) != expected: raise SystemExit("stage Reporter dependencies before upgrading")
+PY
 /opt/freedv-reporter/venv/bin/python -c 'import aiohttp, socketio'
+install -D -m 0644 "$candidate/deploy/verify-camper-link.py" "$link_check.new"
+bash "$restore" "$rollback" --check
+recover() {
+  rc=$?
+  trap - EXIT
+  if (( rc != 0 )); then
+    echo "Deployment failed; restoring previous package" >&2
+    bash "$restore" "$rollback" || exit 5
+  fi
+  exit "$rc"
+}
+trap recover EXIT
 install -m 0755 "$candidate/build/freedv-decoder" /usr/local/bin/freedv-decoder.new
 install -m 0755 "$candidate/reporter/reporter.py" /opt/freedv-reporter/reporter.py.new
 install -m 0644 "$candidate/deploy/freedv-decoder.service" /etc/systemd/system/freedv-decoder.service.new
@@ -75,14 +102,19 @@ ensure_env FREEDV_PUBLIC_DASHBOARD_MAX_CLIENTS 16
 ensure_env FREEDV_DIAGNOSTIC_CAPTURE_SECONDS 60
 sed -i 's/^FREEDV_RETURN_AUDIO_TARGET_MS=.*/FREEDV_RETURN_AUDIO_TARGET_MS=280/' "$decoder_env"
 ensure_env FREEDV_RETURN_AUDIO_TARGET_MS 280
-ensure_env FREEDV_REPORTER_FREQUENCIES_FILE /tmp/freedv-reporter-frequencies.json
+ensure_env FREEDV_REPORTER_FREQUENCIES_FILE /run/freedv-reporter/frequencies.json
 ensure_env FREEDV_ENABLE_RADEV2 0
 
 reporter_env=/etc/freedv-decoder/reporter.env
+for file in "$decoder_env" "$reporter_env"; do
+  sed -i -e 's|^FREEDV_REPORTER_FREQUENCIES_FILE=/tmp/freedv-reporter-frequencies.json$|FREEDV_REPORTER_FREQUENCIES_FILE=/run/freedv-reporter/frequencies.json|' \
+    -e 's|^FREEDV_REPORTER_STATE_FILE=/tmp/freedv-reporter-state$|FREEDV_REPORTER_STATE_FILE=/run/freedv-reporter/state|' "$file"
+done
 grep -q '^FREEDV_REPORTER_FREQUENCIES_FILE=' "$reporter_env" ||
-  printf '%s\n' 'FREEDV_REPORTER_FREQUENCIES_FILE=/tmp/freedv-reporter-frequencies.json' >> "$reporter_env"
+  printf '%s\n' 'FREEDV_REPORTER_FREQUENCIES_FILE=/run/freedv-reporter/frequencies.json' >> "$reporter_env"
 
 mv -Tf /usr/local/bin/freedv-decoder.new /usr/local/bin/freedv-decoder
+mv -Tf "$link_check.new" "$link_check"
 mv -Tf /opt/freedv-reporter/reporter.py.new /opt/freedv-reporter/reporter.py
 mv -Tf /etc/systemd/system/freedv-decoder.service.new /etc/systemd/system/freedv-decoder.service
 mv -Tf /etc/systemd/system/freedv-reporter.service.new /etc/systemd/system/freedv-reporter.service
@@ -113,26 +145,8 @@ if systemctl restart freedv-reporter.service freedv-decoder.service; then
   done
 fi
 
-if [[ $healthy -ne 1 ]]; then
-  echo "decoder health check failed; restoring previous files" >&2
-  install -m 0755 "$rollback/freedv-decoder" /usr/local/bin/freedv-decoder
-  install -m 0755 "$rollback/reporter.py" /opt/freedv-reporter/reporter.py
-  install -m 0644 "$rollback/freedv-decoder.service" /etc/systemd/system/freedv-decoder.service
-  install -m 0644 "$rollback/freedv-reporter.service" /etc/systemd/system/freedv-reporter.service
-  rm -rf /etc/freedv-decoder
-  cp -a "$rollback/config" /etc/freedv-decoder
-  rm -rf /usr/local/share/freedv-dashboard
-  if [[ -d $rollback/dashboard-assets ]]; then
-    cp -a "$rollback/dashboard-assets" /usr/local/share/freedv-dashboard
-  fi
-  rm -rf /usr/local/share/freedv-public-dashboard
-  if [[ -d $rollback/public-dashboard-assets ]]; then
-    cp -a "$rollback/public-dashboard-assets" /usr/local/share/freedv-public-dashboard
-  fi
-  systemctl daemon-reload
-  systemctl restart freedv-reporter.service freedv-decoder.service
-  exit 4
-fi
+[[ $healthy == 1 ]] || exit 4
+trap - EXIT
 
 sha256sum /usr/local/bin/freedv-decoder /opt/freedv-reporter/reporter.py
 printf 'active=%s rollback=%s\n' "$release" "$rollback"

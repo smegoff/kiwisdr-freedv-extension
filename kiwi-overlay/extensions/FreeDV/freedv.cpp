@@ -26,7 +26,7 @@
 #include <unistd.h>
 
 #define FREEDV_PROTOCOL 2
-#define FREEDV_RELEASE "0.1.47"
+#define FREEDV_RELEASE "0.1.48"
 #define FREEDV_STATUS_TIMEOUT 5
 #define FREEDV_NONCES 64
 
@@ -409,7 +409,6 @@ static void freedv_ensure_setup(int rx_chan)
     // SND/EXT connections can be torn down and recreated independently while
     // this per-channel flag survives. Re-registering is idempotent and avoids
     // retaining a stale real-sample callback after a reconnect.
-    ext_register_receive_cmds(freedv_receive_cmds, rx_chan);
     if (test_700d_signal.sample_count || test_rade_signal.sample_count)
         ext_register_receive_real_samps(freedv_test_audio, rx_chan);
     e->setup = true;
@@ -691,8 +690,17 @@ bool freedv_msgs(char *msg, int rx_chan)
     return false;
 }
 
-bool freedv_monitor_poll(struct conn_st *conn_st, const char *arguments)
+bool freedv_return_allowed(int rx, const freedv_grant_t &grant)
 {
+    // Preserve non-FreeDV extensions' normal camper behaviour.
+    if (rx < 0 || rx != active_rx || !freedv[rx].running) return true;
+    return grant.generation != 0 && grant.generation == freedv[rx].generation &&
+        (unsigned)(timer_sec() - grant.issued) < 10;
+}
+
+bool freedv_monitor_poll(struct conn_st *conn_st, const char *arguments, freedv_grant_t &grant)
+{
+    grant = {};
     conn_t *conn_mon = (conn_t *) conn_st;
     if (!freedv_source_allowed(conn_mon)) {
         send_msg(conn_mon, false, "MSG freedv_auth=source");
@@ -722,10 +730,6 @@ bool freedv_monitor_poll(struct conn_st *conn_st, const char *arguments)
         send_msg(conn_mon, false, "MSG freedv_auth=timestamp");
         return true;
     }
-    if (freedv_nonce_seen(nonce, now)) {
-        send_msg(conn_mon, false, "MSG freedv_auth=replay");
-        return true;
-    }
 
     char signed_value[1024];
     if (fields == 5)
@@ -737,6 +741,10 @@ bool freedv_monitor_poll(struct conn_st *conn_st, const char *arguments)
     freedv_hmac_sha256(shared_secret, signed_value, digest);
     if (!freedv_constant_hex_equal(digest, supplied_hmac)) {
         send_msg(conn_mon, false, "MSG freedv_auth=hmac");
+        return true;
+    }
+    if (freedv_nonce_seen(nonce, now)) {
+        send_msg(conn_mon, false, "MSG freedv_auth=replay");
         return true;
     }
     if (fields == 5 && !freedv_store_reporter_frequencies(supplied_frequencies)) {
@@ -764,6 +772,7 @@ bool freedv_monitor_poll(struct conn_st *conn_st, const char *arguments)
         }
         job_e = e;
         job_generation = e->generation;
+        grant = {job_generation, timer_sec()};
         // The first response advertises the job with test_ready=false. The
         // decoder can only issue its next poll after processing MON_CAMP and
         // the camper acknowledgement, so that authenticated second poll is a

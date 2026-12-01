@@ -1,3 +1,8 @@
+function freedv_text(id, value) {
+   var element = w3_el(id);
+   if (element) element.textContent = String(value);
+}
+
 var freedv = {
    ext_name: 'FreeDV',
    first_time: true,
@@ -198,7 +203,7 @@ function freedv_update_reporter_frequencies(value)
    value = value || '-';
    if (value == freedv.reporter_frequency_value) {
       if (w3_el('id-freedv-live-note'))
-         w3_innerHTML('id-freedv-live-note', freedv_reporter_frequency_note());
+         freedv_text('id-freedv-live-note', freedv_reporter_frequency_note());
       return;
    }
    freedv.reporter_frequency_value = value;
@@ -241,7 +246,7 @@ function freedv_update_reporter_frequencies(value)
    if (w3_el('id-freedv-calling-container'))
       w3_innerHTML('id-freedv-calling-container', freedv_calling_select_html());
    if (w3_el('id-freedv-live-note'))
-      w3_innerHTML('id-freedv-live-note', freedv_reporter_frequency_note());
+      freedv_text('id-freedv-live-note', freedv_reporter_frequency_note());
 }
 
 function freedv_refresh_reporter_frequencies()
@@ -440,7 +445,7 @@ function freedv_apply_receiver_profile()
    // frequencies automatically when the selected demodulator is LSB.
    ext_set_passband(p.low, p.high);
    var el = w3_el('id-freedv-radio');
-   if (el) w3_innerHTML('id-freedv-radio', freedv_receiver_profile_text(p));
+   if (el) freedv_text('id-freedv-radio', freedv_receiver_profile_text(p));
 }
 
 function freedv_filter_reset()
@@ -464,7 +469,7 @@ function freedv_force_noise_filter_off()
       noise_filter_controls_refresh();
    freedv.noise_filter_forced = true;
    if (w3_el('id-freedv-clean'))
-      w3_innerHTML('id-freedv-clean', 'noise filter off (saved)');
+      freedv_text('id-freedv-clean', 'noise filter off (saved)');
 }
 
 function freedv_restore_noise_filter()
@@ -567,24 +572,24 @@ function freedv_recv(data)
          case 'state':
             if (freedv.testing && value == 'test-signal-running')
                freedv_test_mark_armed();
-            w3_innerHTML('id-freedv-state',
+            freedv_text('id-freedv-state',
                value == 'stopped' && freedv.last_test_result? freedv.last_test_result : value);
             break;
          case 'have_rtn_snd':
             if (freedv.testing) freedv.test_audio = true;
-            w3_innerHTML('id-freedv-state', 'decoded audio');
+            freedv_text('id-freedv-state', 'decoded audio');
             break;
          case 'test_pct':
             if (+value > 0) freedv_test_mark_progress();
-            w3_innerHTML('id-freedv-test-progress', value +'%');
+            freedv_text('id-freedv-test-progress', value +'%');
             break;
          case 'test_done':
             freedv_clear_test_timers();
             var passed = freedv.test_synced && freedv.test_audio;
             freedv.last_test_result = passed? 'test passed':'test failed';
             freedv_stop_ui(true);
-            w3_innerHTML('id-freedv-state', freedv.last_test_result);
-            w3_innerHTML('id-freedv-error', passed? '':
+            freedv_text('id-freedv-state', freedv.last_test_result);
+            freedv_text('id-freedv-error', passed? '':
                'The reference signal did not produce synchronized decoded audio.');
             break;
          case 'status_json':
@@ -594,9 +599,9 @@ function freedv_recv(data)
             freedv.generation = status.generation || 0;
             if (freedv.testing && status.state == 'running')
                freedv_test_mark_armed();
-            w3_innerHTML('id-freedv-state', status.state || 'running');
-            w3_innerHTML('id-freedv-backend', status.backend || 'external');
-            w3_innerHTML('id-freedv-sync', status.sync? 'yes':'no');
+            freedv_text('id-freedv-state', status.state || 'running');
+            freedv_text('id-freedv-backend', status.backend || 'external');
+            freedv_text('id-freedv-sync', status.sync? 'yes':'no');
             if (freedv.testing && +status.decoded_frames > 0) {
                // Returned PCM is emitted only while Codec2 reports sync. Use
                // the per-session counter so a short sync interval cannot fall
@@ -604,18 +609,18 @@ function freedv_recv(data)
                freedv.test_synced = true;
                freedv.test_audio = true;
             }
-            w3_innerHTML('id-freedv-snr', isFinite(+status.snr)? (+status.snr).toFixed(1) +' dB':'-- dB');
-            w3_innerHTML('id-freedv-foff', isFinite(+status.frequency_offset)?
+            freedv_text('id-freedv-snr', isFinite(+status.snr)? (+status.snr).toFixed(1) +' dB':'-- dB');
+            freedv_text('id-freedv-foff', isFinite(+status.frequency_offset)?
                (+status.frequency_offset).toFixed(1) +' Hz':'-- Hz');
-            w3_innerHTML('id-freedv-text', ((status.callsign || '') +' '+ (status.text || '')).trim());
-            w3_innerHTML('id-freedv-dropped', status.dropped || 0);
+            freedv_text('id-freedv-text', ((status.callsign || '') +' '+ (status.text || '')).trim());
+            freedv_text('id-freedv-dropped', status.dropped || 0);
             freedv_update_reporter_state(status.reporter);
-            if (status.error) w3_innerHTML('id-freedv-error', status.error);
+            if (status.error) freedv_text('id-freedv-error', status.error);
             break;
          case 'error':
             freedv_stop_ui(true);
-            w3_innerHTML('id-freedv-state', 'error');
-            w3_innerHTML('id-freedv-error', decodeURIComponent(value));
+            freedv_text('id-freedv-state', 'error');
+            freedv_text('id-freedv-error', decodeURIComponent(value));
             break;
       }
    });
@@ -625,7 +630,7 @@ function freedv_controls_setup()
 {
    if (ext_nom_sample_rate() != 12000) {
       var unsupported = w3_div('id-freedv-controls w3-text-white',
-         w3_div('w3-medium w3-text-aqua', '<b>FreeDV v0.1.47 receive decoder</b>'),
+         w3_div('w3-medium w3-text-aqua', '<b>FreeDV v0.1.48 receive decoder</b>'),
          w3_div('w3-margin-T-8 w3-text-red', 'FreeDV requires a Kiwi configured for 12 kHz audio channels.'));
       ext_panel_show(unsupported, null, null);
       ext_set_controls_width_height(420, 120);
@@ -640,7 +645,7 @@ function freedv_controls_setup()
       freedv_filter_guard_hz());
    var controls = w3_div('id-freedv-controls w3-text-white',
       w3_div('id-freedv-intro',
-         w3_div('w3-medium w3-text-aqua', '<b>FreeDV v0.1.47 receive decoder</b>'),
+         w3_div('w3-medium w3-text-aqua', '<b>FreeDV v0.1.48 receive decoder</b>'),
          w3_div('w3-small', 'External decoder via Kiwi camper return-audio transport'),
          w3_div('w3-small w3-text-light-grey', 'Built with ',
             w3_link('', 'https://freedv.org/', 'FreeDV'),
@@ -730,12 +735,12 @@ function freedv_tune_frequency(freq_kHz, sideband, label)
 {
    var range = ext_get_freq_range();
    if (freq_kHz < range.lo_kHz || freq_kHz > range.hi_kHz) {
-      w3_innerHTML('id-freedv-error',
+      freedv_text('id-freedv-error',
          label +' is outside this Kiwi\'s configured frequency range. ' +
          'QO-100 requires a suitable downconverter/transverter frequency offset in Kiwi Admin.');
       return false;
    }
-   w3_innerHTML('id-freedv-error', '');
+   freedv_text('id-freedv-error', '');
    ext_tune(freq_kHz - range.offset_kHz, sideband, ext_zoom.CUR);
    freedv_apply_receiver_profile();
    return true;
@@ -765,7 +770,7 @@ function freedv_manual_tune_cb()
    var value = element? element.value:freedv.manual_frequency;
    var freq_kHz = freedv_parse_manual_frequency(value);
    if (!isFinite(freq_kHz) || freq_kHz <= 0) {
-      w3_innerHTML('id-freedv-error',
+      freedv_text('id-freedv-error',
          'Enter a frequency such as 14.236 MHz, 14236 kHz or 14236000 Hz.');
       return;
    }
@@ -861,13 +866,13 @@ function freedv_start_ui(testing)
    w3_disable('id-freedv.mode', testing);
    w3_disable('id-freedv.calling_index', testing);
    w3_disable('id-freedv.filter_index', testing);
-   w3_innerHTML('id-freedv-error', '');
-   w3_innerHTML('id-freedv-test-progress', testing? '0%':'ready');
+   freedv_text('id-freedv-error', '');
+   freedv_text('id-freedv-test-progress', testing? '0%':'ready');
    freedv_update_reporter_state();
    freedv_force_uncompressed_audio();
    freedv_apply_receiver_profile();
    if (!testing && freedv.reporter_opt_in && !freedv_reporter_identity_valid())
-      w3_innerHTML('id-freedv-error',
+      freedv_text('id-freedv-error',
          'Decoding started without Reporter. Enter a valid amateur callsign and 4- or 6-character Maidenhead locator.');
    ext_send(testing? 'SET freedv_test=1 mode='+ freedv.mode : freedv_start_command());
    if (testing) {
@@ -876,8 +881,8 @@ function freedv_start_ui(testing)
          if (!freedv.testing) return;
          freedv.last_test_result = 'test failed';
          freedv_stop_ui(true);
-         w3_innerHTML('id-freedv-state', freedv.last_test_result);
-         w3_innerHTML('id-freedv-error',
+         freedv_text('id-freedv-state', freedv.last_test_result);
+         freedv_text('id-freedv-error',
             'The decoder did not arm the reference signal within 15 seconds. Please retry; if it repeats, check decoder health.');
       }, 15000);
    }
@@ -889,13 +894,13 @@ function freedv_test_mark_armed()
    freedv.test_armed = true;
    if (freedv.test_arm_timer) clearTimeout(freedv.test_arm_timer);
    freedv.test_arm_timer = null;
-   w3_innerHTML('id-freedv-test-progress', 'armed');
+   freedv_text('id-freedv-test-progress', 'armed');
    freedv.test_progress_timer = setTimeout(function() {
       if (!freedv.testing) return;
       freedv.last_test_result = 'test failed';
       freedv_stop_ui(true);
-      w3_innerHTML('id-freedv-state', freedv.last_test_result);
-      w3_innerHTML('id-freedv-error',
+      freedv_text('id-freedv-state', freedv.last_test_result);
+      freedv_text('id-freedv-error',
          'The decoder armed, but Kiwi reference audio did not start within 5 seconds. Please retry; if it repeats, check Kiwi audio health.');
    }, 5000);
 }
@@ -924,7 +929,7 @@ function freedv_update_reporter_state(status)
    else if (!freedv.running)
       value = 'ready as '+ freedv.reporter_callsign +' ('+ freedv.reporter_grid +')';
    else value = (!status || status == 'disabled')? 'connecting':status;
-   if (w3_el('id-freedv-reporter')) w3_innerHTML('id-freedv-reporter', value);
+   if (w3_el('id-freedv-reporter')) freedv_text('id-freedv-reporter', value);
 }
 
 function freedv_stop_ui(send_stop)
@@ -947,12 +952,12 @@ function freedv_test_cb()
 {
    if (freedv.testing) {
       freedv_stop_ui(true);
-      w3_innerHTML('id-freedv-state', 'stopped');
+      freedv_text('id-freedv-state', 'stopped');
       return;
    }
    var test_mode = freedv_selected_test_mode();
    if (!freedv_test_available_for_mode(test_mode)) {
-      w3_innerHTML('id-freedv-error',
+      freedv_text('id-freedv-error',
          test_mode +' reference signal is not installed on this Kiwi.');
       return;
    }
@@ -969,7 +974,7 @@ function FreeDV_environment_changed(changed)
    if (!freedv.saved_setup) return;
    if (changed.freq || changed.mode) {
       freedv_filter_reset();
-      if (freedv.running) w3_innerHTML('id-freedv-state', 'retuning');
+      if (freedv.running) freedv_text('id-freedv-state', 'retuning');
    }
 }
 

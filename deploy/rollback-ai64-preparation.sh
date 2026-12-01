@@ -10,7 +10,7 @@ grep -qx 'fresh_install=1' "$marker" || die "marker does not describe a fresh in
 
 systemctl stop freedv-decoder.service freedv-reporter.service 2>/dev/null || true
 systemctl disable freedv-decoder.service freedv-reporter.service 2>/dev/null || true
-rm -f /usr/local/bin/freedv-decoder \
+rm -f /usr/local/bin/freedv-decoder /usr/local/libexec/freedv-verify-link.py \
   /etc/systemd/system/freedv-decoder.service \
   /etc/systemd/system/freedv-reporter.service
 rm -rf /etc/systemd/system/freedv-decoder.service.d \

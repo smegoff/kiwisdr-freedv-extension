@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """RX-only FreeDV Reporter bridge.
 
-The decoder daemon sends newline-delimited JSON events to UDP localhost:8075.
+The decoder daemon sends JSON datagrams over a service-owned Unix socket.
 The selected Kiwi job supplies the listener's explicit callsign/grid opt-in;
 browser names, addresses and other listener metadata are never accepted.
 """
@@ -14,6 +14,7 @@ import os
 import random
 import re
 import signal
+import socket
 import tempfile
 import time
 from datetime import datetime, timezone
@@ -328,16 +329,36 @@ class Datagram(asyncio.DatagramProtocol):
     def __init__(self, queue): self.queue = queue
     def datagram_received(self, data, _addr):
         try:
+            if len(data) > 4096:
+                return
             event = json.loads(data.decode("utf-8"))
+            if (not isinstance(event, dict) or event.get("type") not in ("start", "status", "stop")
+                    or type(event.get("session_id")) is not int
+                    or not 0 < event["session_id"] <= 0xffffffff):
+                return
+            if event["type"] != "stop":
+                if (event.get("mode") not in ("1600", "700C", "700D", "700E", "2400A",
+                                              "2400B", "800XA", "RADEV1", "RADEV2")
+                        or type(event.get("frequency")) is not int
+                        or not 0 <= event["frequency"] <= MAX_ADVERTISED_FREQUENCY_HZ
+                        or type(event.get("enabled")) is not bool
+                        or type(event.get("sync")) is not bool
+                        or type(event.get("snr", 0)) not in (float, int)
+                        or not -1000 <= event.get("snr", 0) <= 1000
+                        or not all(isinstance(event.get(k, ""), str) for k in
+                                   ("callsign", "station_callsign", "grid_square", "message"))):
+                    return
+            else:
+                event = {"type": "stop", "session_id": event["session_id"]}
             allowed = {"type", "session_id", "frequency", "mode", "sync", "snr", "callsign",
                        "enabled", "station_callsign", "grid_square", "message"}
             self.queue.put_nowait({k: event[k] for k in allowed if k in event})
-        except (ValueError, KeyError, UnicodeDecodeError, asyncio.QueueFull):
-            logging.warning("discarded invalid reporter event")
+        except (ValueError, RecursionError, asyncio.QueueFull):
+            return
 
 
 def write_state(value):
-    path = os.getenv("FREEDV_REPORTER_STATE_FILE", "/tmp/freedv-reporter-state")
+    path = os.getenv("FREEDV_REPORTER_STATE_FILE", "/run/freedv-reporter/state")
     try:
         with open(path, "w", encoding="ascii") as output:
             output.write(value + "\n")
@@ -391,10 +412,17 @@ async def main():
     }
     url = os.getenv("FREEDV_REPORTER_URL", "https://qso.freedv.org")
     frequencies_path = os.getenv(
-        "FREEDV_REPORTER_FREQUENCIES_FILE", "/tmp/freedv-reporter-frequencies.json")
+        "FREEDV_REPORTER_FREQUENCIES_FILE", "/run/freedv-reporter/frequencies.json")
     queue = asyncio.Queue(maxsize=64)
     loop = asyncio.get_running_loop()
-    await loop.create_datagram_endpoint(lambda: Datagram(queue), local_addr=("127.0.0.1", 8075))
+    path = "/run/freedv-reporter/events.sock"
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+    transport, _ = await loop.create_datagram_endpoint(
+        lambda: Datagram(queue), local_addr=path, family=socket.AF_UNIX)
+    os.chmod(path, 0o600)
     state = ReporterState(initial)
     sio = socketio.AsyncClient(reconnection=False, logger=False)
     retry_delay, next_retry = 1.0, 0.0

@@ -34,8 +34,8 @@ rollback aids, not substitutes for the Kiwi recovery card.
 def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(description=__doc__)
     result.add_argument("--mode", choices=("local", "remote"))
-    result.add_argument("--decoder-ip", help="private IPv4 address of the remote decoder")
-    result.add_argument("--kiwi-ip", help="Kiwi IPv4 address reachable by the remote decoder")
+    result.add_argument("--decoder-ip", help="management IPv4 address of the remote decoder")
+    result.add_argument("--kiwi-ip", help="Kiwi WireGuard IPv4 address reachable by the remote decoder")
     result.add_argument("--decoder-ssh", help="verified root SSH target, normally root@<decoder-ip>")
     remote = result.add_mutually_exclusive_group()
     remote.add_argument("--install-remote-decoder", action="store_true")
@@ -98,7 +98,7 @@ def resolve_options(args: argparse.Namespace) -> argparse.Namespace:
             raise ValueError("remote installation requires a root@host SSH target")
         if not args.kiwi_ip:
             if interactive:
-                args.kiwi_ip = ask("Kiwi IPv4 address reachable from the decoder", auto_kiwi_ip(args.decoder_ip))
+                args.kiwi_ip = ask("Kiwi WireGuard IPv4 address reachable from the decoder")
             else:
                 raise ValueError("--kiwi-ip is required for remote non-interactive operation")
         args.kiwi_ip = str(ipaddress.IPv4Address(args.kiwi_ip))
@@ -438,6 +438,9 @@ def main() -> int:
             run(["scp", "-p", str(backup / "kiwi-recovery.tgz"), str(backup / "manifest.txt"),
                  f"{args.decoder_ssh}:{remote_backup}/"])
             stream_repository(repo, args.decoder_ssh, remote_source)
+            tunnel_source = str(ipaddress.IPv4Address(ssh(args.decoder_ssh,
+                f"python3 {remote_source}/deploy/verify-camper-link.py --source-for {args.kiwi_ip}",
+                capture=True).strip()))
             remote_secret = f"/root/freedv-one-shot-secret-{stamp}.env"
             ssh(args.decoder_ssh, f"umask 077; cat > {remote_secret}", input_bytes=secret_content)
             action = "install" if args.install_remote_decoder else "configure"
@@ -450,7 +453,7 @@ def main() -> int:
         decoder_prepared = True
 
         run([str(repo / "tools/apply-kiwi-overlay.sh"), str(repo), str(kiwi)])
-        decoder_ip = "127.0.0.1" if args.mode == "local" else args.decoder_ip
+        decoder_ip = "127.0.0.1" if args.mode == "local" else tunnel_source
         rade_option = "--enable-rade" if args.enable_rade else "--disable-rade"
         run([str(repo / "tools/configure-kiwi-freedv.py"), decoder_ip, rade_option])
         config_changed = True

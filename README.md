@@ -63,8 +63,8 @@ the optional diagnostics page connects to its management-only web port.
 
 | Component | Tested version | Status |
 | --- | --- | --- |
-| Kiwi extension | 0.1.47 | Compact panel, live transmitter selector and Kiwi-proxy signal diagnostics |
-| Decoder service | 0.1.41 | Bounded private-to-Kiwi spectrum relay; management diagnostics and official C RADE V1/V2 adapters |
+| Kiwi extension | 0.1.48 | Authenticated camper returns, text-only status and Kiwi-proxy diagnostics |
+| Decoder service | 0.1.42 | Updated official RADE V2 receiver, private Reporter socket and bounded diagnostics connections |
 | Legacy transport | Protocol v2 | One receive session; outbound camper connection |
 | FreeDV Reporter | RX-only client 0.1.37 | Per-listener opt-in plus an independent read-only TX/reception feed; receiving-station SNR is labelled separately |
 | RADEV1 | Experimental | Implemented and feature-gated; reference audio decoded |
@@ -186,7 +186,8 @@ sudo ./tools/install-freedv.py
 ```
 
 Select **external VM/LXC** for this reference architecture. The installer asks
-for private addresses,
+for private addresses. Set up the [encrypted camper link](docs/secure-camper.md)
+first; keep SSH on the management network. The installer also asks about
 fresh-install or configuration-only decoder preparation, recovery readiness
 and optional RADEV1. Reporter and RADEV1 remain disabled by default. The
 installer detects Debian 11/12 on each relevant host and uses a pinned Codec2

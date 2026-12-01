@@ -31,6 +31,7 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <poll.h>
+#include "freedv/io_deadline.hpp"
 #include <unistd.h>
 
 namespace asio = boost::asio;
@@ -38,7 +39,7 @@ namespace beast = boost::beast;
 namespace http = beast::http;
 namespace websocket = beast::websocket;
 using tcp = asio::ip::tcp;
-using udp = asio::ip::udp;
+using reporter_ipc = asio::local::datagram_protocol;
 using json = nlohmann::json;
 
 namespace {
@@ -121,7 +122,7 @@ uint32_t decoded_audio_target_ms() {
 }
 
 std::string reporter_state() {
-  std::ifstream input(env_or("FREEDV_REPORTER_STATE_FILE", "/tmp/freedv-reporter-state"));
+  std::ifstream input(env_or("FREEDV_REPORTER_STATE_FILE", "/run/freedv-reporter/state"));
   std::string state;
   if (input) std::getline(input, state);
   if (state == "connecting" || state == "online" || state == "rate-limited" ||
@@ -132,7 +133,7 @@ std::string reporter_state() {
 std::string reporter_frequencies(bool station_feed) {
   try {
     std::ifstream input(env_or("FREEDV_REPORTER_FREQUENCIES_FILE",
-                               "/tmp/freedv-reporter-frequencies.json"));
+                               "/run/freedv-reporter/frequencies.json"));
     if (!input) return "-";
     json value;
     input >> value;
@@ -181,16 +182,16 @@ std::string reporter_frequencies(bool station_feed) {
 
 void reporter_send(const json& event) {
   try {
-    // Reuse the loopback socket instead of opening an OS descriptor for each
+    // Reuse the restricted service socket instead of opening a descriptor for each
     // status tick. Thread-local ownership also keeps future callers isolated.
     static thread_local asio::io_context ioc;
-    static thread_local udp::socket socket = [] {
-      udp::socket value(ioc, udp::v4());
+    static thread_local reporter_ipc::socket socket = [] {
+      reporter_ipc::socket value(ioc, reporter_ipc());
       value.non_blocking(true);
       return value;
     }();
     const auto payload = event.dump();
-    socket.send_to(asio::buffer(payload), {asio::ip::make_address("127.0.0.1"), 8075});
+    socket.send_to(asio::buffer(payload), reporter_ipc::endpoint("/run/freedv-reporter/events.sock"));
   } catch (...) {
     // Reporter is best-effort and may never interfere with decoding.
   }
@@ -241,11 +242,11 @@ void health_server(unsigned short port) {
     for (;;) {
       tcp::socket socket(ioc);
       acceptor.accept(socket);
-      beast::flat_buffer buffer;
-      http::request<http::string_body> request;
-      http::read(socket, buffer, request);
-      const bool is_metrics = request.target() == "/metrics";
-      const bool is_health = request.target() == "/healthz" || request.target() == "/";
+      try {
+      auto request = kfd::read_request(socket);
+      const bool get = request.method() == http::verb::get;
+      const bool is_metrics = get && request.target() == "/metrics";
+      const bool is_health = get && (request.target() == "/healthz" || request.target() == "/");
       const bool live = main_loop_age_seconds() <= kStalledMainLoopSeconds;
       const bool control_live = control_response_age_seconds() <= kStalledControlSeconds;
       const bool healthy = live && control_live && metrics.kiwi_connected.load() != 0;
@@ -271,9 +272,10 @@ void health_server(unsigned short port) {
       } else response.body() = "{\"status\":\"not-found\"}\n";
       response.keep_alive(false);
       response.prepare_payload();
-      http::write(socket, response);
+      kfd::timed_io(socket, [&](auto cb) { http::async_write(socket, response, cb); });
       beast::error_code ignored;
       socket.shutdown(tcp::socket::shutdown_send, ignored);
+      } catch (const std::exception&) { /* One incomplete probe is not a daemon fault. */ }
     }
   } catch (const std::exception& error) {
     std::cerr << "health server: " << error.what() << '\n';
@@ -338,6 +340,13 @@ class KiwiCamper {
     mark_main_loop_progress();
     const auto endpoints = resolver_.resolve(host_, port_);
     asio::connect(ws_.next_layer(), endpoints);
+    const auto source = ws_.next_layer().local_endpoint().address();
+    const auto remote = ws_.next_layer().remote_endpoint().address();
+    const auto tunnel_source = env_or("FREEDV_KIWI_TUNNEL_SOURCE", "");
+    if (!tunnel_source.empty() && source != asio::ip::make_address(tunnel_source))
+      throw std::runtime_error("Kiwi route does not use the configured tunnel source");
+    if (!remote.is_loopback() && tunnel_source.empty() && !password_.empty())
+      throw std::runtime_error("Kiwi passwords require a local endpoint or configured private tunnel");
     ws_.set_option(websocket::stream_base::timeout::suggested(beast::role_type::client));
     ws_.read_message_max(1024 * 1024);
     const auto stamp = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());

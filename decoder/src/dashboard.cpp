@@ -2,6 +2,7 @@
 
 #include <boost/asio.hpp>
 #include <boost/beast.hpp>
+#include "freedv/io_deadline.hpp"
 #include <fftw3.h>
 #include <algorithm>
 #include <array>
@@ -108,7 +109,7 @@ http::response<http::string_body> response(http::status status, unsigned version
 }
 
 void write_response(tcp::socket& socket, http::response<http::string_body> result) {
-  http::write(socket, result);
+  kfd::timed_io(socket, [&](auto cb) { http::async_write(socket, result, cb); });
 }
 
 void lower_current_thread_priority() {
@@ -278,6 +279,7 @@ struct Dashboard::Impl : std::enable_shared_from_this<Dashboard::Impl> {
   std::atomic<uint64_t> waterfall_frames{0};
   std::atomic<uint64_t> dashboard_clients{0};
   std::atomic<uint64_t> public_clients{0};
+  std::atomic<unsigned> management_workers{0}, public_workers{0};
   std::vector<int16_t> audio;
   std::atomic<uint32_t> audio_rate{12000};
   std::thread server_thread;
@@ -339,7 +341,7 @@ struct Dashboard::Impl : std::enable_shared_from_this<Dashboard::Impl> {
     // Management-only public Reporter data. Never add this to the spectator
     // allowlist; file parsing happens here, outside the decoder/audio callback.
     output["reporter_activity"] = dashboard_reporter_activity(
-        env_or("FREEDV_REPORTER_FREQUENCIES_FILE", "/tmp/freedv-reporter-frequencies.json"),
+        env_or("FREEDV_REPORTER_FREQUENCIES_FILE", "/run/freedv-reporter/frequencies.json"),
         std::time(nullptr));
     return output;
   }
@@ -421,11 +423,12 @@ struct Dashboard::Impl : std::enable_shared_from_this<Dashboard::Impl> {
     } client_guard{clients};
     beast::tcp_stream stream(std::move(socket));
     websocket::stream<beast::tcp_stream> ws(std::move(stream));
-    ws.set_option(websocket::stream_base::timeout::suggested(beast::role_type::server));
+    ws.read_message_max(3);
+    auto& peer = beast::get_lowest_layer(ws).socket();
     uint32_t sent = 0;
     auto next_heartbeat = std::chrono::steady_clock::now();
     try {
-      ws.accept(request);
+      timed_io(peer, [&](auto cb) { ws.async_accept(request, cb); });
       while (!stopping.load()) {
         std::vector<uint8_t> frame;
         uint32_t sequence = 0;
@@ -436,11 +439,11 @@ struct Dashboard::Impl : std::enable_shared_from_this<Dashboard::Impl> {
         }
         if (!frame.empty()) {
           ws.binary(true);
-          ws.write(asio::buffer(frame));
+          timed_io(peer, [&](auto cb) { ws.async_write(asio::buffer(frame), cb); });
           sent = sequence;
         } else if (std::chrono::steady_clock::now() >= next_heartbeat) {
           ws.text(true);
-          ws.write(asio::buffer(std::string("ping")));
+          timed_io(peer, [&](auto cb) { ws.async_write(asio::buffer("ping", 4), cb); });
         } else {
           std::this_thread::sleep_for(std::chrono::milliseconds(50));
           continue;
@@ -448,9 +451,7 @@ struct Dashboard::Impl : std::enable_shared_from_this<Dashboard::Impl> {
         next_heartbeat = std::chrono::steady_clock::now() +
                          std::chrono::seconds(config.websocket_heartbeat_seconds);
         beast::flat_buffer acknowledgement;
-        beast::get_lowest_layer(ws).expires_after(std::chrono::seconds(2));
-        ws.read(acknowledgement);
-        beast::get_lowest_layer(ws).expires_never();
+        timed_io(peer, [&](auto cb) { ws.async_read(acknowledgement, cb); });
         if (!ws.got_text() || beast::buffers_to_string(acknowledgement.data()) != "ack")
           break;
       }
@@ -459,9 +460,7 @@ struct Dashboard::Impl : std::enable_shared_from_this<Dashboard::Impl> {
 
   void handle(tcp::socket socket, bool public_view) {
     try {
-      beast::flat_buffer buffer;
-      http::request<http::string_body> request;
-      http::read(socket, buffer, request);
+      auto request = read_request(socket);
       const std::string target = request.target().to_string();
       if (target == "/api/v1/stream" && websocket::is_upgrade(request)) {
         auto& clients = public_view ? public_clients : dashboard_clients;
@@ -510,12 +509,20 @@ struct Dashboard::Impl : std::enable_shared_from_this<Dashboard::Impl> {
   void server_loop(const std::shared_ptr<tcp::acceptor>& listener, bool public_view) {
     while (!stopping.load()) {
       try {
-        tcp::socket socket(server_ioc);
+        auto io = std::make_shared<asio::io_context>();
+        tcp::socket socket(*io);
         listener->accept(socket);
+        auto& workers = public_view ? public_workers : management_workers;
+        const unsigned limit = public_view ? config.public_max_clients + 4 : 16;
+        if (workers.load() >= limit) continue;
         auto self = shared_from_this();
-        std::thread([self, socket = std::move(socket), public_view]() mutable {
+        ++workers;
+        try {
+        std::thread([self, io, socket = std::move(socket), public_view]() mutable {
           self->handle(std::move(socket), public_view);
+          --(public_view ? self->public_workers : self->management_workers);
         }).detach();
+        } catch (const std::system_error&) { --workers; }
       } catch (const boost::system::system_error& error) {
         if (!stopping.load()) throw;
       }
