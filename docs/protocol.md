@@ -77,6 +77,12 @@ early `rev_txt` message arrives before returned-status routing is established.
 
 ## Audio and status
 
+In Kiwi 0.1.48, only the monitor connection that authenticated the current
+job may return FreeDV PCM or status to its channel. Each successful poll renews
+a ten-second grant. A failed poll, changed job generation or new connection
+needs fresh authorization; ordinary non-FreeDV camping is unchanged. Decoder
+status and received text are rendered as text, not browser markup.
+
 For a running job, the decoder sends `SET MON_CAMP=<rx_chan>`. This subscribes to the
 selected receiver's normal post-detector sound packets without allocating
 another receiver. SND sequence, flags, byte order and optional IMA ADPCM are
@@ -145,7 +151,9 @@ seconds. The camper reconnects a stale control socket using its bounded
 backoff. The in-process watchdog exits after 15 seconds without main-loop
 progress, allowing systemd to replace a fully wedged process; the
 systemd service watchdog remains a second failure boundary. Reporter events use
-UDP loopback port 8075. The periodic event repeats the active listener's
+the `freedv` service user's mode-0600 Unix datagram socket
+`/run/freedv-reporter/events.sock` inside its mode-0700 runtime directory.
+No UDP Reporter listener is needed. The periodic event repeats the active listener's
 explicit Reporter identity so the sidecar can recover after an independent
 restart. Changing listener identity forces a new Reporter connection because
 callsign and locator are part of the Socket.IO authentication payload. The

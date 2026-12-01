@@ -16,6 +16,10 @@ die() { echo "remote decoder install: $*" >&2; exit 2; }
 [[ -f $src/deploy/install-decoder.sh && -f $src/deploy/build-radae.sh ]] ||
   die "repository checkout not found: $src"
 [[ -f $secret_file ]] || die "secret transfer file is missing"
+if ! tunnel_source=$(python3 "$src/deploy/verify-camper-link.py" --source-for "$kiwi_ip"); then
+  rm -f "$secret_file"
+  die "configure a WireGuard path to the Kiwi before preparing the guest"
+fi
 secret=$(awk -F= '$1 == "FREEDV_SHARED_SECRET" {print substr($0, index($0, "=") + 1)}' \
   "$secret_file" | tail -n 1)
 [[ $secret =~ ^[[:xdigit:]]{64}$ ]] || die "shared secret is invalid"
@@ -45,6 +49,14 @@ fi
 if [[ $action == configure && $decoder_existed == 0 ]]; then
   die "configure-only requested but no decoder installation exists"
 fi
+if [[ $action == configure ]]; then
+  if ! cmp -s "$src/deploy/verify-camper-link.py" /usr/local/libexec/freedv-verify-link.py ||
+     ! systemctl show -p ExecStartPre --value freedv-decoder.service | grep -Fq /usr/local/libexec/freedv-verify-link.py ||
+     ! grep -aqF FREEDV_KIWI_TUNNEL_SOURCE /usr/local/bin/freedv-decoder; then
+    rm -f "$secret_file"
+    die "configure-only requires the secure decoder package; upgrade the decoder first"
+  fi
+fi
 if [[ $action == configure && $enable_rade == 1 ]]; then
   [[ -f /usr/local/lib/librade.so.0.1 &&
      -f /usr/local/share/freedv-rade/rade_c.commit &&
@@ -66,7 +78,7 @@ install -d -m 0700 "$backup"
 backup_paths=()
 for path in usr/local/bin/freedv-decoder etc/freedv-decoder \
   etc/systemd/system/freedv-decoder.service etc/systemd/system/freedv-reporter.service \
-  opt/freedv-reporter usr/local/share/freedv-dashboard; do
+  usr/local/libexec/freedv-verify-link.py opt/freedv-reporter usr/local/share/freedv-dashboard; do
   [[ ! -e /$path ]] || backup_paths+=("$path")
 done
 if (( ${#backup_paths[@]} )); then
@@ -82,7 +94,7 @@ restore() {
     tar -C / -xzf "$backup/pre-install.tgz"
   elif (( decoder_existed == 0 )); then
     systemctl disable freedv-decoder.service freedv-reporter.service 2>/dev/null || true
-    rm -f /usr/local/bin/freedv-decoder \
+    rm -f /usr/local/bin/freedv-decoder /usr/local/libexec/freedv-verify-link.py \
       /etc/systemd/system/freedv-decoder.service \
       /etc/systemd/system/freedv-reporter.service
     rm -rf /etc/freedv-decoder /opt/freedv-reporter /usr/local/share/freedv-dashboard
@@ -114,11 +126,13 @@ while IFS= read -r line || [[ -n $line ]]; do
     FREEDV_SHARED_SECRET=*) printf 'FREEDV_SHARED_SECRET=%s\n' "$secret"; found_secret=1 ;;
     FREEDV_KIWI_HOST=*) printf 'FREEDV_KIWI_HOST=%s\n' "$kiwi_ip"; found_host=1 ;;
     FREEDV_ENABLE_RADE=*) printf 'FREEDV_ENABLE_RADE=%s\n' "$enable_rade"; found_rade=1 ;;
+    FREEDV_KIWI_TUNNEL_SOURCE=*) ;;
     *) printf '%s\n' "$line" ;;
   esac
 done < "$decoder_env" > "$temporary"
 (( found_secret )) || printf 'FREEDV_SHARED_SECRET=%s\n' "$secret" >> "$temporary"
 (( found_host )) || printf 'FREEDV_KIWI_HOST=%s\n' "$kiwi_ip" >> "$temporary"
+printf 'FREEDV_KIWI_TUNNEL_SOURCE=%s\n' "$tunnel_source" >> "$temporary"
 (( found_rade )) || printf 'FREEDV_ENABLE_RADE=%s\n' "$enable_rade" >> "$temporary"
 install -m 0640 -o root -g freedv "$temporary" "$decoder_env"
 rm -f "$temporary" "$secret_file"

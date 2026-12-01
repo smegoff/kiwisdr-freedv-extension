@@ -86,7 +86,7 @@ grep -Fq "excl_devl:['devl','digi_modes','s4285','prefs']" \
 ! grep -Fq "excl_devl:['devl','FreeDV','digi_modes','s4285','prefs']" \
   "$kiwi/web/extensions/ext.min.js"
 
-monitor_marker='freedv_monitor_poll(conn_mon, &cmd[16]);'
+monitor_marker='freedv_monitor_poll(conn_mon, &cmd[16]'
 if ! grep -Fq "$monitor_marker" "$kiwi/rx/rx_monitor.cpp"; then
   patch -d "$kiwi" -p1 --batch --forward < \
     "$src/kiwi-overlay/patches/0002-freedv-monitor-control.patch"
@@ -105,6 +105,10 @@ fi
 }
 
 sound_gate_marker='bool c2s_sound_mon(int rx_chan, int bytes)'
+if ! grep -Fq 'freedv_grant_t freedv_grant' "$kiwi/rx/rx_monitor.cpp"; then
+  patch -F0 -d "$kiwi" -p1 --batch --forward < "$src/kiwi-overlay/patches/0006-authenticated-return.patch"
+fi
+[[ $(grep -Fc 'if (!freedv_return_allowed(camped_rx, freedv_grant)) continue;' "$kiwi/rx/rx_monitor.cpp") == 2 ]] || exit 3
 if ! grep -Fq "$sound_gate_marker" "$kiwi/rx/rx_sound.cpp"; then
   patch -d "$kiwi" -p1 --batch --forward < \
     "$src/kiwi-overlay/patches/0003-silence-return-audio.patch"

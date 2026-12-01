@@ -3,6 +3,7 @@ import unittest
 from reporter.reporter import (
     ActiveFrequencyCache,
     CALLSIGN,
+    Datagram,
     CLIENT_VERSION,
     GRID,
     MODE_ACTIVITY_INTERVAL_SECONDS,
@@ -55,6 +56,20 @@ class FakeSocketIO:
 
 
 class ReporterTests(unittest.TestCase):
+    def test_local_event_schema(self):
+        queue = asyncio.Queue(maxsize=2)
+        bridge = Datagram(queue)
+        valid = dict(type="status", session_id=9, mode="RADEV2", frequency=14236000,
+                     sync=True, snr=6.5, enabled=False)
+        for item in ({}, [], dict(valid, sync="yes"), dict(valid, enabled=1),
+                     dict(valid, mode="unknown"), dict(valid, snr=float("nan"))):
+            bridge.datagram_received(json.dumps(item).encode(), None)
+        self.assertTrue(queue.empty())
+        bridge.datagram_received(json.dumps(valid).encode(), None)
+        self.assertEqual(queue.get_nowait(), valid)
+        bridge.datagram_received(b'{"type":"stop","session_id":9,"enabled":true}', None)
+        self.assertEqual(queue.get_nowait(), {"type":"stop", "session_id":9})
+
     def reception(self, **changes):
         data = {"sid":"one", "receiver_callsign":"ZL2ABC", "callsign":"VK5DGR",
                 "mode":"RADEV1", "snr":8.5,

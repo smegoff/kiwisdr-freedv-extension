@@ -10,7 +10,7 @@ apt-get -o Acquire::ForceIPv4=true update
 DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::ForceIPv4=true install -y --no-install-recommends \
   build-essential cmake pkg-config libboost-system-dev nlohmann-json3-dev \
   libcodec2-dev libsamplerate0-dev libfftw3-dev libssl-dev python3 python3-venv \
-  ca-certificates avahi-daemon wget
+  ca-certificates avahi-daemon wget iproute2
 
 export PKG_CONFIG_PATH=/usr/local/lib/pkgconfig:/usr/local/lib64/pkgconfig:${PKG_CONFIG_PATH:-}
 if ! pkg-config --atleast-version=1.0.5 codec2 2>/dev/null ||
@@ -28,6 +28,7 @@ cmake --build "$src/build" --parallel
 cmake --install "$src/build" --prefix /usr/local
 
 install -d -m 0750 -o root -g freedv /etc/freedv-decoder
+install -D -m 0644 "$src/deploy/verify-camper-link.py" /usr/local/libexec/freedv-verify-link.py
 install -d -m 0755 "/usr/local/share/freedv-dashboard/$decoder_release"
 install -m 0644 "$src/dashboard/index.html" "$src/dashboard/app.js" \
   "$src/dashboard/styles.css" "/usr/local/share/freedv-dashboard/$decoder_release/"

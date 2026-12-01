@@ -5,7 +5,7 @@ param(
   [string]$OutputRoot = "$PSScriptRoot/../backups"
 )
 $ErrorActionPreference = 'Stop'
-if (-not $env:KIWI_PASSWORD) { throw 'Set KIWI_PASSWORD in the current process environment' }
+# Use a preloaded Pageant key. Never put the Kiwi root password in process arguments.
 
 $stamp = (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ')
 $out = Join-Path $OutputRoot "kiwi-config-$stamp"
@@ -19,7 +19,7 @@ $hostKey = $KiwiHostKey
 # rewrites the gzip bytes. Nothing is staged on the Kiwi filesystem.
 $arguments = @(
   '-batch', '-ssh', '-hostkey', $hostKey, '-l', 'root',
-  '-pw', $env:KIWI_PASSWORD, $Kiwi,
+  '-agent', $Kiwi,
   'set -e; test -d /root/kiwi.config; tar -C /root -czf - kiwi.config'
 )
 $process = Start-Process -FilePath $plink -ArgumentList $arguments -Wait -PassThru `
@@ -33,7 +33,7 @@ if ($LASTEXITCODE -ne 0 -or $entries.Count -lt 5 -or $entries[0] -ne 'kiwi.confi
   throw 'Kiwi configuration archive failed structural validation'
 }
 $hash = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
-$statusRaw = & $plink -batch -ssh -hostkey $hostKey -l root -pw $env:KIWI_PASSWORD `
+$statusRaw = & $plink -batch -ssh -hostkey $hostKey -l root -agent `
   $Kiwi 'wget -q -T 5 -O - http://127.0.0.1:8073/status'
 if ($LASTEXITCODE -ne 0) { throw 'Unable to record Kiwi firmware status' }
 $status = @($statusRaw | Where-Object { $_ -match '^(sdr_hw|status)=' })

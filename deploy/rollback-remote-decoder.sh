@@ -22,7 +22,7 @@ if [[ -f $backup/pre-install.tgz ]]; then
   tar -C / -xzf "$backup/pre-install.tgz"
 elif (( decoder_existed == 0 )); then
   systemctl disable freedv-decoder.service freedv-reporter.service 2>/dev/null || true
-  rm -f /usr/local/bin/freedv-decoder \
+  rm -f /usr/local/bin/freedv-decoder /usr/local/libexec/freedv-verify-link.py \
     /etc/systemd/system/freedv-decoder.service \
     /etc/systemd/system/freedv-reporter.service
   rm -rf /etc/freedv-decoder /opt/freedv-reporter /usr/local/share/freedv-dashboard

@@ -22,6 +22,11 @@ for (const [mode, label] of [['RADEV2','Test RADEv2'],['RADEV1','Test RADE'],['7
   assert.equal(context.freedv_test_button_label(), label);
 }
 console.log('extension station feed behavior passed');
+const literalNode = {textContent: '', set innerHTML(_) { throw Error('HTML sink'); }};
+context.w3_el = () => literalNode;
+context.freedv_text('id-freedv-text', 'CQ <portable> & mobile');
+assert.equal(literalNode.textContent, 'CQ <portable> & mobile');
+context.w3_el = () => null;
 const bins = '00'.repeat(256);
 assert.equal(context.freedv_proxy_frame({version:1, sequence:1, sample_rate:12000,bins}).length,256);
 for (const bad of [null, {}, {version:2,sequence:1,sample_rate:12000,bins},

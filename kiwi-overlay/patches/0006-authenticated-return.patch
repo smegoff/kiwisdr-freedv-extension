@@ -1,0 +1,19 @@
+--- a/rx/rx_monitor.cpp
++++ b/rx/rx_monitor.cpp
+@@ -60,2 +60,3 @@
+ 	bool init = false;
++	freedv_grant_t freedv_grant = {};
+ 	conn_mon->camped_rx = -1;
+@@ -199,3 +200,3 @@
+             if (strncmp(cmd, "SET freedv_poll=", 16) == 0) {
+-                freedv_monitor_poll(conn_mon, &cmd[16]);
++                freedv_monitor_poll(conn_mon, &cmd[16], freedv_grant);
+                 continue;
+@@ -205,2 +206,3 @@
+             if (strncmp(cmd, "SET rev_bin=", 12) == 0) {
++                if (!freedv_return_allowed(camped_rx, freedv_grant)) continue;
+                 //cprintf(conn_mon, "MON %d<%s>\n", nb->len, kiwi_str_ASCII_static(nb->buf, 0, nb->len));
+@@ -241,2 +243,3 @@
+             if (strncmp(cmd, "SET rev_txt=", 12) == 0) {
++                if (!freedv_return_allowed(camped_rx, freedv_grant)) continue;
+                 //kiwi_str_decode_inplace(cmd);

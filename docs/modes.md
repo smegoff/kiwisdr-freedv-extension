@@ -60,7 +60,7 @@ and can lag actual RF activity; it does not guarantee reception at this Kiwi.
 
 RADEV2 has a dedicated recorded reference test. It uses the pinned official
 C implementation with 8 kHz modem input and 16 kHz speech output. Keep the
-flat 300–3000 Hz receive profile for this development waveform; no unverified
+flat 300–3000 Hz receive profile for this mode; no unverified
 mode-shaped bandwidth or minimum-SNR claim is supplied. See
 [experimental RADEv2](radev2.md) for gates, pin and validation details.
 
@@ -117,7 +117,7 @@ The first seven rows are the classic all-Codec2 modes selected for a small,
 predictable headless decoder. They are not the entire FreeDV catalogue. The
 LPCNet-based 2020 variants remain outside this milestone. RADEV1 uses the
 official portable C implementation pinned to
-`freedv/rade_c@c8a3dc156045cae2cd251e1a4be0c304c9ddf2f9`; the
+`freedv/rade_c@79e3374f1cebd8bbccf037243c7f6d83b1ebac14`; the
 FARGAN/Opus dependency is pinned to
 `940d4e5af64351ca8ba8390df3f555484c567fbb`.
 

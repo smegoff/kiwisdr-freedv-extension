@@ -162,7 +162,8 @@ Set these decoder values:
 
 ```dotenv
 FREEDV_SHARED_SECRET=<64-hex-character-secret>
-FREEDV_KIWI_HOST=<kiwi-private-address>
+FREEDV_KIWI_HOST=<kiwi-tunnel-address>
+FREEDV_KIWI_TUNNEL_SOURCE=<decoder-tunnel-address>
 FREEDV_KIWI_PORT=8073
 FREEDV_KIWI_PASSWORD=<optional-Kiwi-receiver-password>
 FREEDV_HEALTH_PORT=8074
@@ -180,6 +181,13 @@ FREEDV_PUBLIC_DASHBOARD_MAX_CLIENTS=16
 FREEDV_DIAGNOSTIC_CAPTURE_SECONDS=60
 FREEDV_ENABLE_RADE=0
 ```
+
+Remote installations require an encrypted camper path **before** running the
+one-shot installer; see [Private camper transport and rollback](secure-camper.md).
+Use the Kiwi's tunnel address for audio, the guest's tunnel address for Kiwi's
+decoder allowlist, and its normal management address for SSH. Set
+`FREEDV_KIWI_TUNNEL_SOURCE` to the guest's tunnel address. The dashboard
+remains private; do not forward its ports through your router.
 
 `FREEDV_KIWI_PASSWORD` is the ordinary receiver password used by the Kiwi Web
 connection, not the Kiwi root or Admin password. Leave it empty when the

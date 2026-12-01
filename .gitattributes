@@ -4,5 +4,8 @@
 *.css text eol=lf
 *.py text eol=lf
 *.sh text eol=lf
-*.patch text eol=lf
+# Unified diff context prefixes a literal space to upstream tab-indented lines.
+*.patch text eol=lf whitespace=-space-before-tab
+*.service text eol=lf
+*.hpp text eol=lf
 *.md text eol=lf
